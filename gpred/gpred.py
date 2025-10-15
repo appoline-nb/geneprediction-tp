@@ -30,7 +30,6 @@ def isfile(path: str) -> Path:  # pragma: no cover
 
 def get_arguments(): # pragma: no cover
     """Retrieves the arguments of the program.
-
     :return: An object that contains the arguments
     """
     # Parsing arguments
@@ -54,16 +53,24 @@ def get_arguments(): # pragma: no cover
                         help="Fasta file giving sequence of predicted genes")
     return parser.parse_args()
 
-
+#Question 1 : 
 def read_fasta(fasta_file: Path) -> str:
     """Extract genome sequence from fasta files.
 
     :param fasta_file: (Path) Path to the fasta file.
     :return: (str) Sequence from the genome. 
     """
-    pass
+    sequence = []
+    with open(fasta_file, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith(">"):
+                continue
+            sequence.append(line)
+    return "".join(sequence).upper()
+    pass    
 
-
+#Question 2 : 
 def find_start(start_regex: Pattern, sequence: str, start: int, stop: int) -> Union[int, None]:
     """Find next start codon before a end position.
 
@@ -73,9 +80,11 @@ def find_start(start_regex: Pattern, sequence: str, start: int, stop: int) -> Un
     :param stop: (int) Stop position of the research
     :return: (int) If exist, position of the start codon. Otherwise None. 
     """
-    pass
+    m = start_regex.search(sequence, start, stop)
+    return m.start(0) if m else None
+    pass    
 
-
+#Question 2 :
 def find_stop(stop_regex: Pattern, sequence: str, start: int) -> Union[int, None]:
     """Find next stop codon that should be in the same reading phase as the start.
 
@@ -84,9 +93,14 @@ def find_stop(stop_regex: Pattern, sequence: str, start: int) -> Union[int, None
     :param start: (int) Start position of the research
     :return: (int) If exist, position of the stop codon. Otherwise None. 
     """
-    pass
+    for m in stop_regex.finditer(sequence, start):
+        pos = m.start(0)
+        if (pos - start) % 3 == 0:
+            return pos
+    return None
+    pass    
 
-
+#Question 2 : 
 def has_shine_dalgarno(shine_regex: Pattern, sequence: str, start: int, max_shine_dalgarno_distance: int) -> bool:
     """Find a shine dalgarno motif before the start codon
 
@@ -96,9 +110,17 @@ def has_shine_dalgarno(shine_regex: Pattern, sequence: str, start: int, max_shin
     :param max_shine_dalgarno_distance: (int) Maximum distance of the shine dalgarno to the start position
     :return: (boolean) true -> has a shine dalgarno upstream to the gene, false -> no
     """
+    window_start = start - max_shine_dalgarno_distance
+    window_end = start - 6  # -6 nt en amont du codon start
+
+    if window_start < 0:
+        return False
+    if window_end <= window_start:
+        return False  # fenêtre vide
+    return shine_regex.search(sequence, window_start, window_end) is not None
     pass
 
-
+#Question 3 
 def predict_genes(sequence: str, start_regex: Pattern, stop_regex: Pattern, shine_regex: Pattern, 
                   min_gene_len: int, max_shine_dalgarno_distance: int, min_gap: int) -> List:
     """Predict most probable genes
@@ -112,6 +134,32 @@ def predict_genes(sequence: str, start_regex: Pattern, stop_regex: Pattern, shin
     :param min_gap: (int) Minimum distance between two genes.
     :return: (list) List of [start, stop] position of each predicted genes.
     """
+    genes: List[List[int]] = []
+    n = len(sequence)
+    pos = 0  
+
+    while n - pos >= min_gap:
+        s = find_start(start_regex, sequence, pos, n)
+        if s is None:
+            
+            break
+
+        t = find_stop(stop_regex, sequence, s)  # cherche en aval dans le même cadre
+        if t is not None:
+            gene_len = (t - s) + 3  # longueur en nt, stop inclus
+            if gene_len >= min_gene_len and has_shine_dalgarno(
+                shine_regex, sequence, s, max_shine_dalgarno_distance
+            ):
+                
+                genes.append([s + 1, t + 3])
+               
+                pos = t + 3 + min_gap
+            else:
+                pos = s + 1
+        else:
+            pos = s + 1
+
+    return genes
     pass
 
 
@@ -145,12 +193,12 @@ def write_genes(fasta_file: Path, sequence: str, probable_genes: List[List[int]]
             for i,gene_pos in enumerate(probable_genes):
                 fasta.write(">gene_{0}{1}{2}{1}".format(
                     i+1, os.linesep, 
-                    fill(sequence[gene_pos[0]-1:gene_pos[1]])))
+                    textwrap.fill(sequence[gene_pos[0]-1:gene_pos[1]])))
             i = i+1
             for j,gene_pos in enumerate(probable_genes_comp):
                 fasta.write(">gene_{0}{1}{2}{1}".format(
                             i+1+j, os.linesep,
-                            fill(sequence_rc[gene_pos[0]-1:gene_pos[1]])))
+                            textwrap.fill(sequence_rc[gene_pos[0]-1:gene_pos[1]])))
     except IOError:
         sys.exit("Error cannot open {}".format(fasta_file))
 
@@ -172,27 +220,49 @@ def main() -> None: # pragma: no cover
     """
     Main program function
     """
-    # Gene detection over genome involves to consider a thymine instead of
-    # an uracile that we would find on the expressed RNA
-    #start_codons = ['TTG', 'CTG', 'ATT', 'ATG', 'GTG']
-    #stop_codons = ['TAA', 'TAG', 'TGA']
-    start_regex = re.compile('AT[TG]|[ATCG]TG')
-    stop_regex = re.compile('TA[GA]|TGA')
-    # Shine AGGAGGUAA
-    #AGGA ou GGAGG 
-    shine_regex = re.compile('A?G?GAGG|GGAG|GG.{1}GG')
-    # Arguments
     args = get_arguments()
-    # Let us do magic in 5' to 3'
-    
-    # Don't forget to uncomment !!!
-    # Call these function in the order that you want
-    # We reverse and complement
-    #sequence_rc = reverse_complement(sequence)
-    # Call to output functions
-    #write_genes_pos(args.predicted_genes_file, probable_genes)
-    #write_genes(args.fasta_file, sequence, probable_genes, sequence_rc, probable_genes_comp)
 
+    start_regex = re.compile(r'AT[TG]|[ATCG]TG')
+    stop_regex  = re.compile(r'TA[GA]|TGA')
+    shine_regex = re.compile(r'A?G?GAGG|GGAG|GG.{1}GG')
+
+    # ENTREE = -i (ne pas confondre avec -o)
+    sequence = read_fasta(args.genome_file)
+    genome_len = len(sequence)
+
+    # brin +
+    probable_genes_plus = predict_genes(
+        sequence, start_regex, stop_regex, shine_regex,
+        args.min_gene_len, args.max_shine_dalgarno_distance, args.min_gap
+    )
+
+    # brin -  (reverse-complement)
+    sequence_rc = reverse_complement(sequence)
+    probable_genes_minus_rc = predict_genes(
+        sequence_rc, start_regex, stop_regex, shine_regex,
+        args.min_gene_len, args.max_shine_dalgarno_distance, args.min_gap
+    )
+
+    # conversion des positions RC -> forward 1-based
+    probable_genes_minus_forward = [
+        [genome_len - stop + 1, genome_len - start + 1]
+        for (start, stop) in probable_genes_minus_rc
+    ]
+
+    # sorties
+    args.predicted_genes_file.parent.mkdir(parents=True, exist_ok=True)
+    args.fasta_file.parent.mkdir(parents=True, exist_ok=True)
+
+    probable_genes_all = sorted(
+        probable_genes_plus + probable_genes_minus_forward,
+        key=lambda x: (x[0], x[1])
+    )
+    write_genes_pos(args.predicted_genes_file, probable_genes_all)
+    write_genes(args.fasta_file, sequence, probable_genes_plus, sequence_rc, probable_genes_minus_rc)
+
+    print(f"[OK] + : {len(probable_genes_plus)}  - : {len(probable_genes_minus_rc)}")
+    print(f"[OK] CSV : {args.predicted_genes_file}")
+    print(f"[OK] FASTA : {args.fasta_file}")
 
 
 if __name__ == '__main__':
